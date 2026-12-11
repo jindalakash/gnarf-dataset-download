@@ -12,8 +12,9 @@ import {
 } from '@dhis2/ui'
 import React, { useEffect, useMemo, useState } from 'react'
 import classes from './App.module.css'
-import { fetchDataSets, fetchMetadata, fetchValues } from './lib/api.js'
+import { fetchDataSets, fetchLanguages, fetchMetadata, fetchValues } from './lib/api.js'
 import { buildForm, indexMetadata, listTabs } from './lib/model.js'
+import { loadFonts } from './lib/fonts.js'
 import { renderPdf } from './lib/pdf.js'
 
 const DEFAULT_DATASET_CODE = 'NTD_GNARF'
@@ -30,6 +31,8 @@ const MyApp = () => {
     const { appVersion } = useConfig()
     const version = appVersion?.full || '1.0.0'
 
+    const [languages, setLanguages] = useState(null)
+    const [locale, setLocale] = useState('')
     const [dataSets, setDataSets] = useState(null)
     const [dataSetId, setDataSetId] = useState('')
     const [meta, setMeta] = useState(null)
@@ -42,52 +45,89 @@ const MyApp = () => {
     const [busy, setBusy] = useState('')
     const [error, setError] = useState(null)
 
-    // 1. data sets with an autogen-forms configuration
+    // 0. languages with translations (database locales); default to the user's
     useEffect(() => {
-        fetchDataSets(engine)
-            .then((list) => {
-                setDataSets(list)
-                const def = list.find((d) => d.code === DEFAULT_DATASET_CODE) || list[0]
-                if (def) {
-                    setDataSetId(def.id)
-                }
+        fetchLanguages(engine)
+            .then(({ languages, defaultLocale }) => {
+                // mark the user's own language in the list; it is the default
+                setLanguages(
+                    languages.map((l) =>
+                        l.locale === defaultLocale ? { ...l, name: `${l.name} (your language)` } : l
+                    )
+                )
+                setLocale(defaultLocale)
             })
-            .catch(setError)
+            .catch(() => {
+                setLanguages([{ locale: 'en', name: 'English' }])
+                setLocale('en')
+            })
     }, [engine])
 
-    // 2. metadata for the chosen data set
+    // 1. data sets with an autogen-forms configuration
     useEffect(() => {
-        if (!dataSetId || !dataSets) {
+        if (!locale) {
+            return
+        }
+        fetchDataSets(engine, locale)
+            .then((list) => {
+                setDataSets(list)
+                setDataSetId((cur) => {
+                    if (cur && list.some((d) => d.id === cur)) {
+                        return cur
+                    }
+                    const def = list.find((d) => d.code === DEFAULT_DATASET_CODE) || list[0]
+                    return def ? def.id : ''
+                })
+            })
+            .catch(setError)
+    }, [engine, locale])
+
+    // a different data set has different org units: clear the selection
+    useEffect(() => {
+        setOrgUnit('')
+    }, [dataSetId])
+
+    // 2. metadata for the chosen data set, in the chosen language
+    useEffect(() => {
+        if (!dataSetId || !dataSets || !locale) {
             return
         }
         const ds = dataSets.find((d) => d.id === dataSetId)
+        if (!ds) {
+            return
+        }
+        let cancelled = false
         setMeta(null)
-        setValues(null)
-        setOrgUnit('')
         setBusy('Loading form structure…')
-        fetchMetadata(engine, ds.id, ds.code)
-            .then((m) => setMeta(indexMetadata(m)))
-            .catch(setError)
-            .finally(() => setBusy(''))
-    }, [engine, dataSetId, dataSets])
+        fetchMetadata(engine, ds.id, ds.code, locale)
+            .then((m) => !cancelled && setMeta(indexMetadata(m)))
+            .catch((e) => !cancelled && setError(e))
+            .finally(() => !cancelled && setBusy(''))
+        return () => {
+            cancelled = true
+        }
+    }, [engine, dataSetId, dataSets, locale])
 
-    // 3. current answers for org unit + period (they decide which tabs are open)
+    // 3. current answers for org unit + period (they decide which tabs are open);
+    // they do not depend on the language, so a language switch keeps them
+    const dsForValues = meta?.dataSet.id
     useEffect(() => {
-        if (!meta || !orgUnit || !period) {
+        if (!dsForValues || !orgUnit || !period) {
+            setValues(null)
             return
         }
         let cancelled = false
         setValues(null)
         setSelected([])
         setBusy('Reading answers for this organisation unit…')
-        fetchValues(engine, meta.dataSet.id, orgUnit, period)
+        fetchValues(engine, dsForValues, orgUnit, period)
             .then((v) => !cancelled && setValues(v))
             .catch((e) => !cancelled && setError(e))
             .finally(() => !cancelled && setBusy(''))
         return () => {
             cancelled = true
         }
-    }, [engine, meta, orgUnit, period])
+    }, [engine, dsForValues, orgUnit, period])
 
     const tabs = useMemo(() => (meta && values ? listTabs(meta, values) : []), [meta, values])
     const openTabs = tabs.filter((t) => t.open)
@@ -103,6 +143,7 @@ const MyApp = () => {
         // let the loader paint before the synchronous PDF work
         await new Promise((r) => setTimeout(r, 50))
         try {
+            const fonts = await loadFonts()
             const form = buildForm(meta, values, { tabIds: chosenIds, withData })
             const ou = meta.dataSet.organisationUnits.find((o) => o.id === orgUnit)
             const doc = renderPdf(form, {
@@ -111,7 +152,8 @@ const MyApp = () => {
                 period,
                 withData,
                 appVersion: version,
-            })
+                locale,
+            }, fonts)
             const part = scope === 'full' ? 'full' : chosenIds.length === 1 ? safeName(form[0]?.title || 'tab') : `${chosenIds.length}tabs`
             doc.save(
                 `${safeName(meta.dataSet.code || 'GNARF')}_${safeName(ou?.displayName || orgUnit)}_${period}_${part}_${withData ? 'with-data' : 'blank'}.pdf`
@@ -154,6 +196,19 @@ const MyApp = () => {
                 <section className={classes.card}>
                     <h2>1. Choose what to download</h2>
                     <div className={classes.row}>
+                        <SingleSelectField
+                            label="Language of the PDF"
+                            selected={locale}
+                            onChange={({ selected }) => setLocale(selected)}
+                            disabled={!languages}
+                            className={classes.field}
+                            helpText="Starts in your DHIS2 language; uses the translations stored in DHIS2"
+                        >
+                            {(languages || []).map((l) => (
+                                <SingleSelectOption key={l.locale} value={l.locale} label={l.name} />
+                            ))}
+                        </SingleSelectField>
+
                         <SingleSelectField
                             label="Data set"
                             selected={dataSetId}

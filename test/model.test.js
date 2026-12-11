@@ -16,8 +16,9 @@ const sex = [opt('m', 'M', 'Male'), opt('f', 'F', 'Female')]
 const cocs = []
 for (const s of sex) for (const a of age) cocs.push({ id: `c_${s.id}_${a.id}`, name: `${s.name}, ${a.name}`, categoryOptions: [{ id: s.id }, { id: a.id }] })
 
-const meta = () =>
+const meta = (locale = 'en', translate = false) =>
     indexMetadata({
+        locale,
         dataSet: {
             id: 'DS',
             code: 'NTD_GNARF',
@@ -34,8 +35,8 @@ const meta = () =>
         dataElements: [
             { id: 'iNoma', code: 'GNARF_Introduction_Noma', name: 'Noma', valueType: 'INTEGER', optionSet: { id: 'osI' }, categoryCombo: { id: 'def' } },
             { id: 'iYaws', code: 'GNARF_Introduction_Yaws', name: 'Yaws', valueType: 'INTEGER', optionSet: { id: 'osI' }, categoryCombo: { id: 'def' } },
-            { id: 'cpN', code: '11_Endemic_Status_NOMA', formName: 'Technical - 1. Scientific - 11 - Noma', valueType: 'INTEGER', categoryCombo: { id: 'def' } },
-            { id: 'cpY', code: '11_Endemic_Status_YAWS', formName: 'Technical - 1. Scientific - 11 - Yaws', valueType: 'INTEGER', categoryCombo: { id: 'def' } },
+            { id: 'cpN', code: '11_Endemic_Status_NOMA', formName: 'Technical - 1. Scientific - 11 - Noma', displayFormName: translate ? 'Technique - 1. Scientifique - 11 - Noma (fr)' : undefined, valueType: 'INTEGER', optionSet: { id: 'osE' }, categoryCombo: { id: 'def' } },
+            { id: 'cpY', code: '11_Endemic_Status_YAWS', formName: 'Technical - 1. Scientific - 11 - Yaws', displayFormName: translate ? 'Pian, 11, sans tirets' : undefined, valueType: 'INTEGER', optionSet: { id: 'osE' }, categoryCombo: { id: 'def' } },
             { id: 'nBasic', code: 'NTD_AGE_GRP_NA_NOM', name: 'Basic ages only', valueType: 'TRUE_ONLY', categoryCombo: { id: 'def' } },
             { id: 'nCases', code: 'NTD_SUSPECTED_NOM', formName: 'Suspected cases', valueType: 'INTEGER', categoryCombo: { id: 'sexAge' } },
             { id: 'nText', code: 'NTD_NOMA_TEXT', name: 'Comments – “notes”', valueType: 'TEXT', categoryCombo: { id: 'def' } },
@@ -45,7 +46,7 @@ const meta = () =>
             { id: 'def', name: 'default', categories: [], categoryOptionCombos: [{ id: 'DEF', name: 'default', categoryOptions: [] }] },
             { id: 'sexAge', name: 'Sex x Age', categories: [{ id: 'cs', code: 'SEX', name: 'Sex', categoryOptions: sex }, { id: 'ca', code: 'AGE', name: 'Age', categoryOptions: age }], categoryOptionCombos: cocs },
         ],
-        optionSets: [{ id: 'osI', options: [{ code: '1', name: 'Yes, endemic' }, { code: '2', name: 'No, not endemic' }, { code: '3', name: 'No data' }, { code: '4', name: 'Yes, surveillance' }] }],
+        optionSets: [{ id: 'osE', options: [{ code: '1', name: 'a. Endemic' }, { code: '2', name: 'b. Never endemic' }] }, { id: 'osI', options: [{ code: '1', name: 'Yes, endemic' }, { code: '2', name: 'No, not endemic' }, { code: '3', name: 'No data' }, { code: '4', name: 'Yes, surveillance' }] }],
         constants: [{ code: 'C_ROW', description: '11 Endemic status<sup>1</sup>' }, { code: 'C_FOOT', description: '<p>Footer &amp; note</p>' }],
         config: {
             sections: {
@@ -111,14 +112,14 @@ test('tabs open only for diseases answered yes', () => {
 
 test('category filter, greyed cells, grid columns and values', () => {
     const idx = meta()
-    const v = vals({ 'iNoma.DEF': '1', 'iYaws.DEF': '3', 'nCases.c_m_a1': '7', 'cpN.DEF': '5', 'nText.DEF': 'hello' })
+    const v = vals({ 'iNoma.DEF': '1', 'iYaws.DEF': '3', 'nCases.c_m_a1': '7', 'cpN.DEF': '1', 'nText.DEF': 'hello' })
     const form = buildForm(idx, v, { tabIds: ['1', '20'], withData: true })
     // Country progress: Yaws column hidden, row label from constant, group row
     const cp = form[0].sections[0].blocks[0]
     assert.deepEqual(cp.head[0].map((c) => c.content), ['', 'Noma'])
     assert.equal(cp.body[0][0].content, 'Technical')
     assert.equal(cp.body[1][0].content, '11 Endemic status¹')
-    assert.equal(cp.body[1][1].content, '5')
+    assert.equal(cp.body[1][1].content, 'a. Endemic')
     // Noma HS: detailed ages (basic box unticked): All ages, <1, 1-4 per sex
     const hs = form[1].sections[1].blocks[0]
     assert.deepEqual(hs.head[1].map((c) => c.content), ['All ages', '<1', '1-4', 'All ages', '<1', '1-4'])
@@ -159,4 +160,58 @@ test('renders a PDF', () => {
 
 test('htmlToText', () => {
     assert.equal(htmlToText('<p>A&nbsp;b</p><p>c<sup>3</sup></p>'), 'A b\nc³')
+})
+
+test('blank grid lists answer options next to each question', () => {
+    const idx = meta()
+    const form = buildForm(idx, vals({ 'iNoma.DEF': '1', 'iYaws.DEF': '1' }), { tabIds: ['1'], withData: false })
+    assert.deepEqual(form[0].sections[0].legend, [
+        { question: '11 Endemic status¹', options: 'a. Endemic  |  b. Never endemic' },
+    ])
+    const filled = buildForm(idx, vals({ 'iNoma.DEF': '1' }), { tabIds: ['1'], withData: true })
+    assert.deepEqual(filled[0].sections[0].legend, [])
+})
+
+test('translated labels, layout from original names, translated PDF wording', () => {
+    const idx = meta('fr', true)
+    const v = vals({ 'iNoma.DEF': '1', 'iYaws.DEF': '1', 'nBasic.DEF': 'true' })
+    const form = buildForm(idx, v, { tabIds: ['1', '20'], withData: true })
+    const cp = form[0].sections[0].blocks[0]
+    // Noma column label from the translation; Yaws translation has another shape -> original
+    assert.deepEqual(cp.head[0].map((c) => c.content), ['', 'Noma (fr)', 'Yaws'])
+    assert.equal(cp.body[0][0].content, 'Technique')
+    assert.equal(cp.body.length, 2) // still one question row
+    assert.equal(form[1].sections[0].blocks[0].body[0][1].content, 'Oui')
+    const doc = renderPdf(form, { dataSetName: 'NTD GNARF', orgUnitName: 'Sénégal', period: '2024', withData: true, appVersion: '1.1.0', locale: 'fr' })
+    assert.ok(doc.getNumberOfPages() >= 2)
+})
+
+test('default language follows the user DHIS2 setting', async () => {
+    const { pickUserLanguage } = await import('../src/lib/api.js')
+    const langs = [{ locale: 'en' }, { locale: 'fr' }, { locale: 'es' }, { locale: 'pt_BR' }]
+    assert.equal(pickUserLanguage(langs, { keyUiLocale: 'fr' }).locale, 'fr')
+    assert.equal(pickUserLanguage(langs, { keyUiLocale: 'fr_FR' }).locale, 'fr')
+    assert.equal(pickUserLanguage(langs, { keyUiLocale: 'pt' }).locale, 'pt_BR')
+    assert.equal(pickUserLanguage(langs, { keyDbLocale: 'es', keyUiLocale: 'fr' }).locale, 'es')
+    assert.equal(pickUserLanguage(langs, { keyUiLocale: 'ar' }).locale, 'en')
+    assert.equal(pickUserLanguage(langs, {}).locale, 'en')
+})
+
+test('Russian (Cyrillic) renders with the embedded Noto Sans font', async () => {
+    const { readFileSync } = await import('node:fs')
+    const font = (f) => readFileSync(new URL(`../public/fonts/${f}`, import.meta.url)).toString('base64')
+    const { toPdfText } = await import('../src/lib/text.js')
+    assert.equal(toPdfText('Состояние здоровья – число'), 'Состояние здоровья - число')
+    const idx = meta('ru')
+    const form = buildForm(idx, vals({ 'iNoma.DEF': '1' }), { tabIds: ['0', '20'], withData: false })
+    form[0].title = 'Введение'
+    const doc = renderPdf(
+        form,
+        { dataSetName: 'НТЗ GNARF', orgUnitName: 'Сенегал', period: '2024', withData: false, appVersion: '1.1.0', locale: 'ru' },
+        { regular: font('NotoSans-Regular.ttf'), bold: font('NotoSans-Bold.ttf') }
+    )
+    const fonts = Object.values(doc.getFontList()).length
+    assert.ok(fonts > 0)
+    assert.equal(doc.getFont().fontName, 'NotoSans')
+    assert.ok(doc.output('arraybuffer').byteLength > 10000)
 })

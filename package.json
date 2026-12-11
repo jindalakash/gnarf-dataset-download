@@ -1,6 +1,6 @@
 {
   "name": "gnarf-dataset-download",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Download the GNARF data set as a blank or filled Excel form, tab by tab, for one organisation unit",
   "author": "Filoi Private Limited",
   "license": "BSD-3-Clause",

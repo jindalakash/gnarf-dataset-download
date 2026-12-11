@@ -9,6 +9,7 @@
 // The output is renderer-agnostic: pdf.js turns it into autoTable calls.
 
 import { evaluateRule } from './rules.js'
+import { makeT } from './i18n.js'
 import { htmlToText, toPdfText } from './text.js'
 
 /** Compare tab orders like 15.2 < 15.9 < 15.11 (version-style, not decimal). */
@@ -113,7 +114,7 @@ export const listTabs = (idx, values) => {
         )
         const lead = tab.sections[0]
         tab.title =
-            tab.key === OTHER_TAB_KEY ? 'Other sections' : toPdfText(lead.section.displayName || lead.section.name)
+            tab.key === OTHER_TAB_KEY ? makeT(idx.locale)('Other sections') : toPdfText(lead.section.displayName || lead.section.name)
         tab.id = String(tab.key)
         // A tab is open when its rule-bearing sections (the lead section in
         // GNARF) all evaluate to visible.
@@ -125,7 +126,7 @@ export const listTabs = (idx, values) => {
     return list
 }
 
-const formatValue = (idx, de, raw) => {
+const formatValue = (idx, ctx, de, raw) => {
     if (raw === '' || raw === null || raw === undefined) {
         return ''
     }
@@ -135,10 +136,10 @@ const formatValue = (idx, de, raw) => {
         return toPdfText(opt ? opt.name : raw)
     }
     if (de.valueType === 'TRUE_ONLY') {
-        return raw === 'true' ? 'Yes' : raw
+        return raw === 'true' ? ctx.t('Yes') : raw
     }
     if (de.valueType === 'BOOLEAN') {
-        return raw === 'true' ? 'Yes' : raw === 'false' ? 'No' : raw
+        return raw === 'true' ? ctx.t('Yes') : raw === 'false' ? ctx.t('No') : raw
     }
     return toPdfText(raw)
 }
@@ -148,7 +149,7 @@ const deLabel = (idx, de) => {
     if (constantCode && idx.constantByCode.has(constantCode)) {
         return htmlToText(idx.constantByCode.get(constantCode))
     }
-    return toPdfText(de.formName || de.displayFormName || de.name)
+    return toPdfText(de.displayFormName || de.displayName || de.formName || de.name)
 }
 
 const optionNames = (idx, de) =>
@@ -167,7 +168,7 @@ const valueCell = (idx, ctx, de, cocId) => {
             kind: 'value',
         }
     }
-    return { content: formatValue(idx, de, ctx.get(de.id, cocId)), kind: 'value' }
+    return { content: formatValue(idx, ctx, de, ctx.get(de.id, cocId)), kind: 'value' }
 }
 
 const excludedCodes = (cfg, getByCode) => {
@@ -216,14 +217,14 @@ const buildTableView = (idx, ctx, des) => {
         const cc = idx.ccById.get(de.categoryCombo?.id)
         let label = deLabel(idx, de)
         if (!ctx.withData && de.optionSet) {
-            label += `\nOptions: ${optionNames(idx, de).join(' / ')}`
+            label += `\n${ctx.t('Options')}: ${optionNames(idx, de).join(' / ')}`
         }
         if (!cc || cc.isDefault) {
             body.push([{ content: label, kind: 'label' }, valueCell(idx, ctx, de)])
         } else {
             for (const coc of cc.categoryOptionCombos) {
                 body.push([
-                    { content: `${label} - ${toPdfText(coc.name)}`, kind: 'label' },
+                    { content: `${label} - ${toPdfText(coc.displayName || coc.name)}`, kind: 'label' },
                     valueCell(idx, ctx, de, coc.id),
                 ])
             }
@@ -255,9 +256,10 @@ const buildCategoryColumnsView = (idx, ctx, cfg, des) => {
             blocks.push({
                 kind: 'table',
                 layout: 'grid',
-                head: [[{ content: '', kind: 'head' }, { content: 'Value', kind: 'head' }]],
+                head: [[{ content: '', kind: 'head' }, { content: ctx.t('Value'), kind: 'head' }]],
                 body,
             })
+            g.des.forEach((de) => addLegendRow(idx, ctx, deLabel(idx, de), [{ de }]))
             continue
         }
         const cats = filterCategories(cc.categories, cfg, ctx.getByCode).filter(
@@ -279,7 +281,7 @@ const buildCategoryColumnsView = (idx, ctx, cfg, des) => {
             }
             for (let r = 0; r < repeat; r++) {
                 for (const o of cat.categoryOptions) {
-                    row.push({ content: toPdfText(o.displayFormName || o.name), colSpan: span, kind: 'head' })
+                    row.push({ content: toPdfText(o.displayFormName || o.displayName || o.name), colSpan: span, kind: 'head' })
                 }
             }
             return row
@@ -291,25 +293,36 @@ const buildCategoryColumnsView = (idx, ctx, cfg, des) => {
             ),
         ])
         blocks.push({ kind: 'table', layout: 'grid', head, body })
+        g.des.forEach((de) => addLegendRow(idx, ctx, deLabel(idx, de), [{ de }]))
     }
     return blocks
 }
 
 const buildGridView = (idx, ctx, cfg, des) => {
     const colOrder = []
+    const colLabel = new Map()
     const rows = new Map()
     const deColumn = new Map()
     for (const de of des) {
-        const parts = toPdfText(de.formName || de.displayFormName || de.name).split(' - ')
-        const col = parts.length > 1 ? parts.pop() : 'Value'
-        const rowKey = parts.join(' - ')
+        // Layout (which row/column) comes from the original form name, so a
+        // translation that words things differently cannot break the grid;
+        // labels come from the translated name when it has the same shape.
+        const keyParts = toPdfText(de.formName || de.name).split(' - ')
+        const shown = toPdfText(de.displayFormName || de.displayName || de.formName || de.name).split(' - ')
+        const labelParts = shown.length === keyParts.length ? shown : keyParts
+        const col = keyParts.length > 1 ? keyParts[keyParts.length - 1] : 'Value'
+        const rowKeyParts = keyParts.length > 1 ? keyParts.slice(0, -1) : keyParts
+        const rowLabelParts = labelParts.length > 1 ? labelParts.slice(0, -1) : labelParts
+        const rowKey = rowKeyParts.join(' - ')
         if (!colOrder.includes(col)) {
             colOrder.push(col)
+            colLabel.set(col, keyParts.length > 1 ? labelParts[labelParts.length - 1] : ctx.t('Value'))
         }
         deColumn.set(de.code, col)
         if (!rows.has(rowKey)) {
-            const group = cfg.enableGroups && parts.length > 1 ? parts[0] : null
-            const label = cfg.enableGroups && parts.length > 1 ? parts.slice(1).join(' - ') : rowKey
+            const grouped = cfg.enableGroups && rowKeyParts.length > 1
+            const group = grouped ? rowLabelParts[0] : null
+            const label = grouped ? rowLabelParts.slice(1).join(' - ') : rowLabelParts.join(' - ')
             rows.set(rowKey, { group, label, cells: new Map(), override: null })
         }
         const row = rows.get(rowKey)
@@ -338,7 +351,7 @@ const buildGridView = (idx, ctx, cfg, des) => {
     if (!cols.length) {
         return []
     }
-    const head = [[{ content: '', kind: 'head' }, ...cols.map((c) => ({ content: c, kind: 'head' }))]]
+    const head = [[{ content: '', kind: 'head' }, ...cols.map((c) => ({ content: colLabel.get(c), kind: 'head' }))]]
     const body = []
     let lastGroup = null
     for (const row of rows.values()) {
@@ -349,26 +362,50 @@ const buildGridView = (idx, ctx, cfg, des) => {
             body.push([{ content: row.group, colSpan: cols.length + 1, kind: 'group' }])
             lastGroup = row.group
         }
+        const question = row.override || row.label
         body.push([
-            { content: row.override || row.label, kind: 'label' },
+            { content: question, kind: 'label' },
             ...cols.map((c) => {
                 const de = row.cells.get(c)
                 return de ? valueCell(idx, ctx, de) : { content: '', kind: 'grey' }
             }),
         ])
+        addLegendRow(
+            idx,
+            ctx,
+            question,
+            cols.filter((c) => row.cells.has(c)).map((c) => ({ de: row.cells.get(c), column: colLabel.get(c) }))
+        )
     }
     return [{ kind: 'table', layout: 'grid', head, body, wide: cols.length > 8 }]
 }
 
-/** Answer-option legend for grid sections in blank forms. */
-const optionLegend = (idx, des) => {
-    const seen = new Map()
-    for (const de of des) {
-        if (de.optionSet && !seen.has(de.optionSet.id)) {
-            seen.set(de.optionSet.id, optionNames(idx, de))
-        }
+/**
+ * Blank forms: record the answer options of one question (row), so the PDF
+ * can list them under the section as "question -> options". If the cells of
+ * a row use different option sets, each set is listed with its columns.
+ */
+const addLegendRow = (idx, ctx, question, cells) => {
+    if (ctx.withData || !ctx.legend) {
+        return
     }
-    return [...seen.values()].map((names) => names.join('  |  '))
+    const bySet = new Map()
+    for (const { de, column } of cells) {
+        if (!de?.optionSet) {
+            continue
+        }
+        if (!bySet.has(de.optionSet.id)) {
+            bySet.set(de.optionSet.id, { de, columns: [] })
+        }
+        column && bySet.get(de.optionSet.id).columns.push(column)
+    }
+    const many = bySet.size > 1
+    for (const { de, columns } of bySet.values()) {
+        ctx.legend.push({
+            question: many && columns.length ? `${question} (${columns.join(', ')})` : question,
+            options: optionNames(idx, de).join('  |  '),
+        })
+    }
 }
 
 /**
@@ -386,7 +423,8 @@ export const buildForm = (idx, values, { tabIds, withData }) => {
             greyed.add(`${g.dataElement.id}.${g.categoryOptionCombo.id}`)
         }
     }
-    const ctx = { ...access, withData, greyed }
+    const t = makeT(idx.locale)
+    const base = { ...access, withData, greyed, t }
     const wanted = new Set(tabIds)
     const tabs = listTabs(idx, values).filter((t) => wanted.has(t.id))
     return tabs.map((tab) => ({
@@ -396,6 +434,10 @@ export const buildForm = (idx, values, { tabIds, withData }) => {
         sections: tab.sections
             .filter(({ cfg }, i) => i === 0 || !cfg.tabs?.rules?.visible || evaluateRule(cfg.tabs.rules.visible, access.getByCode))
             .map(({ section, cfg }) => {
+                // table view shows options under each question; the other
+                // views collect "question -> options" rows here
+                const legend = []
+                const ctx = { ...base, legend }
                 const exclude = excludedCodes(cfg, access.getByCode)
                 const des = section.dataElements
                     .map((d) => idx.deById.get(d.id))
@@ -414,7 +456,7 @@ export const buildForm = (idx, values, { tabIds, withData }) => {
                     title: toPdfText(section.displayName || section.name),
                     header: header || '',
                     footer: footer || '',
-                    legend: !withData && viewType !== 'table' ? optionLegend(idx, des) : [],
+                    legend: viewType === 'table' ? [] : legend,
                     blocks,
                 }
             }),

@@ -5,6 +5,7 @@
 
 import { jsPDF } from 'jspdf'
 import { autoTable } from 'jspdf-autotable'
+import { makeT } from './i18n.js'
 import { toPdfText } from './text.js'
 
 const GREEN = [17, 87, 64] // #115740, the GNARF section title colour
@@ -28,6 +29,23 @@ const toAutoTableRow = (row) =>
         styles: cellStyles[c.kind] || {},
     }))
 
+// Noto Sans (Latin + Cyrillic, SIL OFL) when the app supplies it, so Russian
+// and accented text print correctly; Helvetica otherwise (unit tests).
+const FONT = 'NotoSans'
+const fontOf = (doc) => (doc.__gnarfUnicode ? FONT : 'helvetica')
+
+const registerFonts = (doc, fonts) => {
+    if (!fonts?.regular) {
+        return
+    }
+    doc.addFileToVFS('NotoSans-Regular.ttf', fonts.regular)
+    doc.addFont('NotoSans-Regular.ttf', FONT, 'normal')
+    doc.addFileToVFS('NotoSans-Bold.ttf', fonts.bold || fonts.regular)
+    doc.addFont('NotoSans-Bold.ttf', FONT, 'bold')
+    doc.__gnarfUnicode = true
+    doc.setFont(FONT, 'normal')
+}
+
 const pageWidth = (doc) => doc.internal.pageSize.getWidth()
 const pageHeight = (doc) => doc.internal.pageSize.getHeight()
 
@@ -43,7 +61,7 @@ const writeParagraph = (doc, text, y, { size = 8, color = 60, style = 'normal' }
     if (!text) {
         return y
     }
-    doc.setFont('helvetica', style)
+    doc.setFont(fontOf(doc), style)
     doc.setFontSize(size)
     doc.setTextColor(color)
     const lines = doc.splitTextToSize(text, pageWidth(doc) - MARGIN * 2)
@@ -56,7 +74,7 @@ const writeParagraph = (doc, text, y, { size = 8, color = 60, style = 'normal' }
 }
 
 const titleBar = (doc, text, y, { size = 10, height = 18 } = {}) => {
-    doc.setFont('helvetica', 'bold')
+    doc.setFont(fontOf(doc), 'bold')
     doc.setFontSize(size)
     const lines = doc.splitTextToSize(text, pageWidth(doc) - MARGIN * 2 - 12)
     const h = Math.max(height, lines.length * (size + 2) + 8)
@@ -82,7 +100,7 @@ const renderBlock = (doc, block, y) => {
         theme: 'grid',
         showHead: 'everyPage',
         styles: {
-            font: 'helvetica',
+            font: fontOf(doc),
             fontSize,
             cellPadding: 3,
             lineColor: [170, 170, 170],
@@ -102,14 +120,44 @@ const renderBlock = (doc, block, y) => {
     return doc.lastAutoTable.finalY + 8
 }
 
+/** "Question | Answer options" table under a section (blank forms). */
+const renderLegend = (doc, legend, y, t) => {
+    y = ensureSpace(doc, y, 50)
+    const usable = pageWidth(doc) - MARGIN * 2
+    autoTable(doc, {
+        startY: y,
+        margin: { left: MARGIN, right: MARGIN, top: MARGIN, bottom: MARGIN + 14 },
+        head: [[t('Question'), t('Answer options')]],
+        body: legend.map((r) => [r.question, r.options]),
+        theme: 'grid',
+        showHead: 'everyPage',
+        headStyles: { fillColor: [253, 236, 214], textColor: 20, fontStyle: 'bold' },
+        styles: {
+            font: fontOf(doc),
+            fontSize: 7,
+            cellPadding: 3,
+            lineColor: [200, 200, 200],
+            lineWidth: 0.4,
+            overflow: 'linebreak',
+            valign: 'top',
+        },
+        columnStyles: { 0: { cellWidth: usable * 0.42, fontStyle: 'bold' }, 1: { cellWidth: usable * 0.58 } },
+        rowPageBreak: 'avoid',
+    })
+    return doc.lastAutoTable.finalY + 8
+}
+
 /**
  * @param form   output of buildForm
- * @param info   { dataSetName, orgUnitName, period, withData, appVersion, generatedBy }
+ * @param info   { dataSetName, orgUnitName, period, withData, appVersion, generatedBy, locale }
+ * @param fonts  optional { regular, bold } base64 TrueType data (Noto Sans)
  * @returns jsPDF document
  */
-export const renderPdf = (form, info) => {
+export const renderPdf = (form, info, fonts) => {
+    const t = makeT(info.locale)
     const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4', compress: true })
-    const modeLabel = info.withData ? 'With data' : 'Blank form (without data)'
+    registerFonts(doc, fonts)
+    const modeLabel = info.withData ? t('With data') : t('Blank form (without data)')
     doc.setProperties({
         title: `${info.dataSetName} - ${info.orgUnitName} - ${info.period}`,
         subject: modeLabel,
@@ -118,17 +166,17 @@ export const renderPdf = (form, info) => {
 
     // Cover block
     let y = MARGIN
-    doc.setFont('helvetica', 'bold')
+    doc.setFont(fontOf(doc), 'bold')
     doc.setFontSize(18)
     doc.setTextColor(...GREEN)
     doc.text(toPdfText(info.dataSetName), MARGIN, y + 18)
     y += 32
     const rows = [
-        ['Organisation unit', info.orgUnitName],
-        ['Period', info.period],
-        ['Content', modeLabel],
-        ['Tabs included', form.map((t) => t.title).join(', ')],
-        ['Generated', `${new Date().toLocaleString()}${info.generatedBy ? ` by ${info.generatedBy}` : ''}`],
+        [t('Organisation unit'), info.orgUnitName],
+        [t('Period'), info.period],
+        [t('Content'), modeLabel],
+        [t('Tabs included'), form.map((tab) => tab.title).join(', ')],
+        [t('Generated'), `${new Date().toLocaleString()}${info.generatedBy ? ` ${t('by')} ${info.generatedBy}` : ''}`],
     ]
     autoTable(doc, {
         startY: y,
@@ -138,7 +186,7 @@ export const renderPdf = (form, info) => {
             toPdfText(v),
         ]),
         theme: 'plain',
-        styles: { fontSize: 9, cellPadding: 3 },
+        styles: { font: fontOf(doc), fontSize: 9, cellPadding: 3 },
     })
     y = doc.lastAutoTable.finalY + 12
 
@@ -147,7 +195,7 @@ export const renderPdf = (form, info) => {
             doc.addPage()
             y = MARGIN
         }
-        y = titleBar(doc, tab.title + (tab.open ? '' : '  (tab not open for this organisation unit)'), y, { size: 13, height: 24 })
+        y = titleBar(doc, tab.title + (tab.open ? '' : `  ${t('(tab not open for this organisation unit)')}`), y, { size: 13, height: 24 })
         for (const section of tab.sections) {
             y = titleBar(doc, section.title, y + 4)
             y = writeParagraph(doc, section.header, y)
@@ -156,10 +204,7 @@ export const renderPdf = (form, info) => {
                 y = renderBlock(doc, block, y)
             }
             if (section.legend.length) {
-                y = writeParagraph(doc, 'Answer options:', y, { style: 'bold' })
-                for (const line of section.legend) {
-                    y = writeParagraph(doc, line, y - 2)
-                }
+                y = renderLegend(doc, section.legend, y, t)
             }
             y = writeParagraph(doc, section.footer, y, { size: 7, color: 90 })
         }
@@ -169,7 +214,7 @@ export const renderPdf = (form, info) => {
     const total = doc.getNumberOfPages()
     for (let p = 1; p <= total; p++) {
         doc.setPage(p)
-        doc.setFont('helvetica', 'normal')
+        doc.setFont(fontOf(doc), 'normal')
         doc.setFontSize(7)
         doc.setTextColor(120)
         const fy = pageHeight(doc) - 14
@@ -178,9 +223,9 @@ export const renderPdf = (form, info) => {
             MARGIN,
             fy
         )
-        doc.text(`Page ${p} of ${total}`, pageWidth(doc) - MARGIN, fy, { align: 'right' })
+        doc.text(toPdfText(`${t('Page')} ${p} ${t('of')} ${total}`), pageWidth(doc) - MARGIN, fy, { align: 'right' })
         doc.text(
-            `GNARF Form Download v${info.appVersion} - Developed by Filoi Private Limited`,
+            toPdfText(`GNARF Form Download v${info.appVersion} - ${t('Developed by')} Filoi Private Limited`),
             pageWidth(doc) / 2,
             fy,
             { align: 'center' }

@@ -6,6 +6,33 @@ Versions follow [Semantic Versioning](https://semver.org/). The version in
 (`manifest.webapp`) and the build file name, and shown in the app footer and
 on every PDF page.
 
+## [1.1.0] - 2026-12-12
+
+### Added
+- Language picker for the PDF, using the translations stored in DHIS2
+  (data set, sections, questions, age/sex columns, answer options,
+  organisation units, header/footer texts). Only languages GNARF is
+  translated into are offered (currently English, French, Spanish,
+  Portuguese, Russian).
+- Default language is the user's own DHIS2 language (database locale,
+  else interface locale), marked "(your language)"; English if GNARF has
+  no translation for it.
+- PDF wording (cover labels, Yes/No, page numbers, "Answer options") in
+  English, French, Spanish and Portuguese.
+- Embedded Noto Sans font (SIL Open Font License) so Russian/Cyrillic and
+  all accented text print correctly.
+
+### Changed
+- Blank forms list answer options as a "Question | Answer options" table
+  under each grid section, so each option list is shown next to its
+  question (for example 2.1) instead of as an unlabelled list.
+- Grid layout (Country progress) is worked out from the original form
+  names, so differently worded translations cannot break rows or columns.
+
+### Fixed
+- Non-breaking hyphens and similar characters printed as "?" (for example
+  "non?governmental").
+
 ## [1.0.0] - 2026-11-18
 
 ### Added

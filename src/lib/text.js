@@ -1,17 +1,17 @@
-// Text helpers. The PDF uses jsPDF's built-in Helvetica, which only covers
-// the Windows-1252 character set, so anything outside it is mapped to a
-// close ASCII equivalent rather than printed as garbage.
+// Text helpers. The PDF embeds Noto Sans (Latin, Greek, Cyrillic). Fancy
+// punctuation is mapped to plain equivalents and characters outside those
+// scripts become '?' rather than empty boxes.
 
 const SUPERSCRIPTS = { 1: '¹', 2: '²', 3: '³' }
 
 const REPLACEMENTS = [
     [/[‘’‚′]/g, "'"],
     [/[“”„″]/g, '"'],
-    [/[–—−]/g, '-'],
+    [/[‐‑‒–—―−]/g, '-'],
     [/…/g, '...'],
     [/[   ]/g, ' '],
-    [/[≤]/g, '<='],
-    [/[≥]/g, '>='],
+    [/≤/g, '<='],
+    [/≥/g, '>='],
     [/[•●]/g, '-'],
 ]
 
@@ -23,9 +23,10 @@ export const toPdfText = (s) => {
     for (const [re, rep] of REPLACEMENTS) {
         out = out.replace(re, rep)
     }
-    // Keep Latin-1 (covers French/Spanish/Portuguese accents); drop the rest.
+    // Keep scripts covered by the embedded Noto Sans font: Latin (incl.
+    // extended), Greek, Cyrillic, plus superscripts; anything else -> '?'.
     // eslint-disable-next-line no-control-regex
-    return out.replace(/[^\x09\x0A\x0D\x20-\x7E -ÿ]/g, '?')
+    return out.replace(/[^\x09\x0A\x0D\x20-\x7E\u00A0-\u024F\u0370-\u03FF\u0400-\u052F\u1E00-\u1EFF\u2070-\u209F]/g, '?')
 }
 
 /** Convert the small amount of HTML used in constants into plain text. */
