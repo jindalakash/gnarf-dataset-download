@@ -35,6 +35,20 @@ const fetchByIds = async (engine, resource, ids, fields, locale) => {
 const langOf = (locale) => String(locale || '').split(/[_-]/)[0].toLowerCase()
 
 /**
+ * A language's name in that language ("Français", "Русский"), so everyone
+ * can find their language whatever their own DHIS2 interface language is.
+ */
+export const nativeName = (locale) => {
+    try {
+        const tag = String(locale).replace('_', '-')
+        const name = new Intl.DisplayNames([tag], { type: 'language' }).of(tag)
+        return name && name !== tag ? name.charAt(0).toLocaleUpperCase(tag) + name.slice(1) : null
+    } catch {
+        return null
+    }
+}
+
+/**
  * Pick the language to start with from the user's DHIS2 settings: the
  * database (content) locale if set, else the interface locale. Matches
  * exactly first, then by language (fr_FR <-> fr). Falls back to English.
@@ -80,7 +94,7 @@ export const fetchLanguages = async (engine) => {
         .filter((l) => langOf(l.locale) === 'en' || translated.has(l.locale))
         .map((l) => ({
             locale: l.locale,
-            name: l.displayName || l.name || l.locale,
+            name: nativeName(l.locale) || l.displayName || l.name || l.locale,
         }))
     if (!list.some((l) => langOf(l.locale) === 'en')) {
         list.unshift({ locale: 'en', name: 'English' })

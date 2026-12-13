@@ -215,3 +215,12 @@ test('Russian (Cyrillic) renders with the embedded Noto Sans font', async () => 
     assert.equal(doc.getFont().fontName, 'NotoSans')
     assert.ok(doc.output('arraybuffer').byteLength > 10000)
 })
+
+test('languages are listed by their own names', async () => {
+    const { nativeName } = await import('../src/lib/api.js')
+    assert.equal(nativeName('en'), 'English')
+    assert.equal(nativeName('fr'), 'Français')
+    assert.equal(nativeName('es'), 'Español')
+    assert.equal(nativeName('pt'), 'Português')
+    assert.equal(nativeName('ru'), 'Русский')
+})

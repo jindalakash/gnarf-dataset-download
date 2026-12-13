@@ -6,6 +6,13 @@ Versions follow [Semantic Versioning](https://semver.org/). The version in
 (`manifest.webapp`) and the build file name, and shown in the app footer and
 on every PDF page.
 
+## [1.1.1] - 2026-12-13
+
+### Changed
+- Languages are listed by their own names (English, Español, Français,
+  Português, Русский) instead of in the user's interface language, where
+  English appeared as "anglais" for French users.
+
 ## [1.1.0] - 2026-12-12
 
 ### Added
