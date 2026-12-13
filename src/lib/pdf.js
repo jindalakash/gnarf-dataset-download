@@ -120,28 +120,29 @@ const renderBlock = (doc, block, y) => {
     return doc.lastAutoTable.finalY + 8
 }
 
-/** "Question | Answer options" table under a section (blank forms). */
+/** Blank forms: "Answer options:" list, each line led by its question number. */
 const renderLegend = (doc, legend, y, t) => {
-    y = ensureSpace(doc, y, 50)
+    y = ensureSpace(doc, y, 40)
+    y = writeParagraph(doc, `${t('Answer options')}:`, y, { style: 'bold', color: 20 })
     const usable = pageWidth(doc) - MARGIN * 2
+    const refWidth = Math.min(
+        usable * 0.3,
+        Math.max(40, ...legend.map((r) => doc.getStringUnitWidth(r.ref) * 8 + 14))
+    )
     autoTable(doc, {
-        startY: y,
+        startY: y - 4,
         margin: { left: MARGIN, right: MARGIN, top: MARGIN, bottom: MARGIN + 14 },
-        head: [[t('Question'), t('Answer options')]],
-        body: legend.map((r) => [r.question, r.options]),
-        theme: 'grid',
-        showHead: 'everyPage',
-        headStyles: { fillColor: [253, 236, 214], textColor: 20, fontStyle: 'bold' },
+        body: legend.map((r) => [r.ref, r.options]),
+        theme: 'plain',
         styles: {
             font: fontOf(doc),
-            fontSize: 7,
-            cellPadding: 3,
-            lineColor: [200, 200, 200],
-            lineWidth: 0.4,
+            fontSize: 8,
+            cellPadding: { top: 2, bottom: 2, left: 0, right: 6 },
             overflow: 'linebreak',
             valign: 'top',
+            textColor: 40,
         },
-        columnStyles: { 0: { cellWidth: usable * 0.42, fontStyle: 'bold' }, 1: { cellWidth: usable * 0.58 } },
+        columnStyles: { 0: { cellWidth: refWidth, fontStyle: 'bold', textColor: [17, 87, 64] }, 1: { cellWidth: usable - refWidth } },
         rowPageBreak: 'avoid',
     })
     return doc.lastAutoTable.finalY + 8

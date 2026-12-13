@@ -6,6 +6,14 @@ Versions follow [Semantic Versioning](https://semver.org/). The version in
 (`manifest.webapp`) and the build file name, and shown in the app footer and
 on every PDF page.
 
+## [1.1.2] - 2026-12-13
+
+### Changed
+- Blank forms: answer options are back as a plain "Answer options:" list,
+  each line led by its question number (e.g. "1.1", "5.5.1", "10.1") instead
+  of the full question text, so it is clear which list belongs to which
+  question. The same number shows at the start of the question in the table.
+
 ## [1.1.1] - 2026-12-13
 
 ### Changed

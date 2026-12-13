@@ -362,7 +362,15 @@ const buildGridView = (idx, ctx, cfg, des) => {
             body.push([{ content: row.group, colSpan: cols.length + 1, kind: 'group' }])
             lastGroup = row.group
         }
-        const question = row.override || row.label
+        let question = row.override || row.label
+        if (!ctx.withData) {
+            // show the same reference the answer-option list uses
+            const firstDe = [...row.cells.values()][0]
+            const ref = questionRef(question, firstDe)
+            if (/^\d/.test(ref) && !question.includes(ref)) {
+                question = `${ref}  ${question}`
+            }
+        }
         body.push([
             { content: question, kind: 'label' },
             ...cols.map((c) => {
@@ -381,9 +389,37 @@ const buildGridView = (idx, ctx, cfg, des) => {
 }
 
 /**
- * Blank forms: record the answer options of one question (row), so the PDF
- * can list them under the section as "question -> options". If the cells of
- * a row use different option sets, each set is listed with its columns.
+ * Short question reference for the answer-option list, e.g. "10.1":
+ *   1. dotted number at the start of the question text ("10.1 Is there ...")
+ *      or of one of its " - " parts ("... - 5.5.1 Preventive chemotherapy")
+ *   2. number in the data element code ("101_Multi_Sector..." -> "10.1")
+ *   3. a shortened question text as a last resort
+ */
+export const questionRef = (question, de) => {
+    const text = String(question || '').trim()
+    // dotted number at the start of the text, or of any " - " part
+    // ("5. Planning ... - 5.5.1 Preventive chemotherapy" -> "5.5.1")
+    for (const part of [text, ...text.split(' - ').reverse()]) {
+        const dotted = part.trim().match(/^(\d+(?:\.\d+)+)[.)]?(?=\s|$)/)
+        if (dotted) {
+            return dotted[1]
+        }
+    }
+    const code = String(de?.code || '').match(/^(\d{2,3})_/)
+    if (code) {
+        return `${code[1].slice(0, -1)}.${code[1].slice(-1)}`
+    }
+    const plain = text.match(/^(\d+)[.)]?(?=\s|$)/)
+    if (plain) {
+        return plain[1]
+    }
+    return text.length > 45 ? `${text.slice(0, 42).trim()}...` : text
+}
+
+/**
+ * Blank forms: record the answer options of one question (row) with a short
+ * question reference, so the PDF can list "1.1  a. Endemic | b. ...". If the
+ * cells of a row use different option sets, each set names its columns.
  */
 const addLegendRow = (idx, ctx, question, cells) => {
     if (ctx.withData || !ctx.legend) {
@@ -401,8 +437,9 @@ const addLegendRow = (idx, ctx, question, cells) => {
     }
     const many = bySet.size > 1
     for (const { de, columns } of bySet.values()) {
+        const ref = questionRef(question, de)
         ctx.legend.push({
-            question: many && columns.length ? `${question} (${columns.join(', ')})` : question,
+            ref: many && columns.length ? `${ref} (${columns.join(', ')})` : ref,
             options: optionNames(idx, de).join('  |  '),
         })
     }

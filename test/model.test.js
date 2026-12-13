@@ -166,7 +166,7 @@ test('blank grid lists answer options next to each question', () => {
     const idx = meta()
     const form = buildForm(idx, vals({ 'iNoma.DEF': '1', 'iYaws.DEF': '1' }), { tabIds: ['1'], withData: false })
     assert.deepEqual(form[0].sections[0].legend, [
-        { question: '11 Endemic status¹', options: 'a. Endemic  |  b. Never endemic' },
+        { ref: '1.1', options: 'a. Endemic  |  b. Never endemic' },
     ])
     const filled = buildForm(idx, vals({ 'iNoma.DEF': '1' }), { tabIds: ['1'], withData: true })
     assert.deepEqual(filled[0].sections[0].legend, [])
@@ -223,4 +223,19 @@ test('languages are listed by their own names', async () => {
     assert.equal(nativeName('es'), 'Español')
     assert.equal(nativeName('pt'), 'Português')
     assert.equal(nativeName('ru'), 'Русский')
+})
+
+test('question references for the answer-option list', async () => {
+    const { questionRef } = await import('../src/lib/model.js')
+    assert.equal(questionRef('10.1 Is there documentable collaboration?¹', { code: '101_Multi_Sector_Collab_BU' }), '10.1')
+    assert.equal(questionRef('1. Scientific understanding - 11', { code: '11_Endemic_Status_BU' }), '1.1')
+    assert.equal(questionRef('5.2 Integrated skin strategy', {}), '5.2')
+    assert.equal(questionRef('5. Planning governance and programme implementation - 5.5.1 Preventive chemotherapy', { code: '551_Prev_Chemo_FBT' }), '5.5.1')
+    assert.equal(questionRef('\n  6.3 For AMR countries only', {}), '6.3')
+    assert.equal(questionRef('6.2. Are monitoring and evaluation activities', {}), '6.2')
+    assert.equal(questionRef('Number of suspected cases', { code: 'NTD_SUSPECTED' }), 'Number of suspected cases')
+    // the blank grid row shows the same reference as the list
+    const idx = meta()
+    const form = buildForm(idx, vals({ 'iNoma.DEF': '1' }), { tabIds: ['1'], withData: false })
+    assert.equal(form[0].sections[0].blocks[0].body[1][0].content, '1.1  11 Endemic status¹')
 })
